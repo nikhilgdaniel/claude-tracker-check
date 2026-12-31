@@ -36,7 +36,7 @@ In PowerShell on Windows, if `npx` is blocked, type `npx.cmd` instead.
 
 Paste this into an assistant that can run commands on your computer, such as Claude Code or Codex:
 
-> Run `npx --yes github:nikhilgdaniel/claude-tracker-check --json` on my computer. It is a read-only privacy check. Tell me in plain language whether I'm still affected, what was sent about me, and what I can do. Separate what my files show from what Anthropic has confirmed and what researchers claim. Don't use `--show-values`, and don't send the results anywhere.
+> Run `npx --yes github:nikhilgdaniel/claude-tracker-check#v0.3.0 --json` on my computer. It is a read-only privacy check. Tell me in plain language whether I'm still affected, what was sent about me, and what I can do. Separate what my files show from what Anthropic has confirmed and what researchers claim. Don't use `--show-values`, and don't send the results anywhere.
 
 If your assistant can't run commands, such as ChatGPT in a browser, run `npx github:nikhilgdaniel/claude-tracker-check --details` yourself, read the report, and paste it in.
 
@@ -66,7 +66,8 @@ There is also a [skill](skills/claude-tracker-check/SKILL.md) for Claude Code. C
 | `NO TRACE` | Your logs cover the whole test and don't mention it. This isn't proof |
 | `REMOVED` | The hidden check's code isn't in your version |
 | `UPDATE NOW` | The hidden check's code is still in your version |
-| `CANNOT TELL` | The files needed for an answer weren't found |
+| `NOT FOUND` | No saved requests, and no tracker settings in your version. This isn't proof |
+| `CANNOT TELL` | The files needed for an answer weren't found or couldn't be read |
 
 ## What is known, and how well
 

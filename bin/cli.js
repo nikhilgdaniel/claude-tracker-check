@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 import { REQUEST, render, results } from "../src/report.js";
 import { defaultPlaces, scan } from "../src/scan.js";
@@ -19,7 +20,8 @@ Usage: npx github:nikhilgdaniel/claude-tracker-check [options]
   --out <file>       Also save the report to a new file
   --data-dir <dir>   Where Claude keeps its data
   --app-dir <dir>    The folder with Claude's .asar files
-  --log-dir <dir>    Where Claude keeps its logs
+  --log-dir <dir>    Where Claude keeps its logs. Add this if you use --data-dir
+                     and the logs are not in a "logs" folder inside it
   --code-dir <dir>   Where Claude Code keeps unsent usage events
   --version          Show the version
   --help             Show this help`;
@@ -42,7 +44,11 @@ async function main() {
   if (options.request) return console.log(REQUEST);
 
   const places = defaultPlaces();
-  if (options["data-dir"]) places.data = [options["data-dir"]];
+  if (options["data-dir"]) {
+    const dir = path.resolve(options["data-dir"]);
+    if (!places.data.includes(dir)) places.logs = [path.join(dir, "logs")];
+    places.data = [dir];
+  }
   if (options["app-dir"]) Object.assign(places, { app: [options["app-dir"]], windowsApps: null });
   if (options["log-dir"]) places.logs = [options["log-dir"]];
   if (options["code-dir"]) places.telemetry = options["code-dir"];

@@ -25,13 +25,14 @@ function siftResult({ sift, installed_app: app }, today) {
     weekAgo.setDate(weekAgo.getDate() - 7);
     const recent = sift.last_saved && sift.last_saved >= day(weekAgo);
     const saved = `${plural(sift.requests, "saved request")}${sift.last_saved ? `, latest ${sift.last_saved}` : ""}`;
-    if (recent && (built || !app.found_app)) return ["STILL ACTIVE", saved];
+    if (recent) return ["STILL ACTIVE", saved];
     if (built) return ["LIKELY ACTIVE", `${saved}. Its settings are in your version`];
-    return ["FOUND BEFORE", `${saved}. ${app.found_app ? "Its settings are not in your version" : "Your installed app was not found"}`];
+    return ["FOUND BEFORE", `${saved}. ${app.fully_read ? "Its settings are not in your version" : "Your installed app was not fully checked"}`];
   }
   if (built) return ["BUILT IN", "Its settings are in your version, but no saved requests were found"];
-  return app.found_app ? ["NOT FOUND", "No saved requests, and no settings in your version"]
-    : ["CANNOT TELL", "No saved requests, and your installed app was not found"];
+  if (!sift.cache_files_checked || sift.cache_files_unreadable || sift.cache_folders_blocked) return ["CANNOT TELL", "Claude's saved requests could not be fully checked"];
+  return app.fully_read ? ["NOT FOUND", "No saved requests, and no settings in your version. Reassuring, not proof"]
+    : ["CANNOT TELL", "No saved requests, but your installed app was not fully checked"];
 }
 
 function umberResult({ umber_finch: umber }) {
@@ -46,6 +47,7 @@ function umberResult({ umber_finch: umber }) {
 function codeResult({ installed_app: app }) {
   if (!app.found_app) return ["CANNOT TELL", "Your installed app was not found"];
   if (app.contains.umber_finch) return ["UPDATE NOW", "Its code is still in your version"];
+  if (!app.fully_read) return ["CANNOT TELL", "Part of your installed app could not be read"];
   return ["REMOVED", "Its code is not in your version"];
 }
 
@@ -119,6 +121,7 @@ export function render(scan, { version, details = false, showValues = false, col
   const unreadable = sift.cache_files_unreadable + scan.logs.log_files_unreadable + code.files_unreadable;
   const notes = [...scan.problems];
   if (unreadable) notes.push(`${plural(unreadable, "file")} could not be read. Quit Claude and try again.`);
+  if (sift.cache_folders_blocked) notes.push("A cache folder could not be opened. Check that your terminal is allowed to read it.");
   if (notes.length) out.push("", paint("NOT CHECKED", 1), ...notes.map((n) => `  - ${n}`));
 
   out.push("", paint("WHAT YOU CAN DO", 1));

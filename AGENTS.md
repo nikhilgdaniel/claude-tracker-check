@@ -2,7 +2,7 @@
 
 The user wants to know what trackers in the Claude desktop app recorded about them.
 
-1. Run `npx --yes github:nikhilgdaniel/claude-tracker-check --json`. It is read-only and makes no network requests once it has been downloaded. If you are in a copy of this repo, run `node bin/cli.js --json` instead.
+1. Run `npx --yes github:nikhilgdaniel/claude-tracker-check#v0.3.0 --json`. It is read-only and makes no network requests once it has been downloaded. If you are in a copy of this repo, run `node bin/cli.js --json` instead.
 2. Start with `results`: is the user still affected?
 3. Then explain what was sent, using `sift.items`, and what the user can do. `--request` prints a message they can send to Anthropic.
 

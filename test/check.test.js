@@ -12,9 +12,9 @@ import { day, defaultPlaces, scan } from "../src/scan.js";
 const CLI = fileURLToPath(new URL("../bin/cli.js", import.meta.url));
 const ID = "11111111-2222-4333-8444-555555555555";
 const SESSION = "a".repeat(32);
-const CHAT = `https://s-cdn.anthropic.com/images/123.gif?ui=${ID}&uu=${ID}&S=${SESSION}&t=Made-up%20chat%20-%20Claude`
+const CHAT = `https://s-cdn.anthropic.com/images/123.gif?bk=key&ui=${ID}&uu=${ID}&S=${SESSION}&t=Made-up%20chat%20-%20Claude`
   + `&u=https%3A%2F%2Fclaude.ai%2Fchat%2F${ID}&ft=Europe%2FParis&zz9=1&z=z`;
-const LOGIN = `https://s-cdn.anthropic.com/images/456.gif?uu=${ID}&t=Claude&u=https%3A%2F%2Fclaude.ai%2Flogin&z=z`;
+const LOGIN = `https://s-cdn.anthropic.com/images/456.gif?bk=key&uu=${ID}&t=Claude&u=https%3A%2F%2Fclaude.ai%2Flogin&z=z`;
 const sqlite = await import("node:sqlite").catch(() => null);
 
 let root, places;
@@ -86,9 +86,11 @@ test("says whether the Sift tracker is still active", async () => {
   later.setDate(later.getDate() + 30);
   assert.equal(status(await scan(places), "Sift tracker"), "CANNOT TELL");
   app("clean");
+  cache("c_0", "unrelated");
   assert.equal(status(await scan(places), "Sift tracker"), "NOT FOUND");
   cache("a_0", simple(CHAT));
-  assert.equal(status(await scan(places), "Sift tracker"), "FOUND BEFORE");
+  assert.equal(status(await scan(places), "Sift tracker"), "STILL ACTIVE");
+  assert.equal(status(await scan(places), "Sift tracker", later), "FOUND BEFORE");
   app("xx siftCdnHost xx", "ion-dist.asar");
   assert.equal(status(await scan(places), "Sift tracker"), "STILL ACTIVE");
   assert.equal(status(await scan(places), "Sift tracker", later), "LIKELY ACTIVE");
@@ -134,7 +136,6 @@ test("an empty data folder isn't counted as checked", async () => {
   fs.rmSync(path.join(places.data[0], "Cache"), { recursive: true });
   log();
   const found = await scan(places);
-  assert.equal(found.claude_found, false);
   assert.equal(status(found, "Hidden device check"), "CANNOT TELL");
 });
 
@@ -188,6 +189,89 @@ test("checks the code in the installed version", async () => {
   app("xx umber-finch xx cai_glistening_summit");
   assert.equal(await code(), "UPDATE NOW");
   assert.equal(status(await scan(places), "Glistening Summit"), "PRESENT");
+});
+
+test("logs must cover the hidden check without a gap", async () => {
+  const check = async () => status(await scan(places), "Hidden device check");
+  const newer = path.join(root, "logs2");
+  fs.mkdirSync(newer);
+  places.logs.push(newer);
+  const write = (dir, ...days) => fs.writeFileSync(path.join(dir, "main.log"), days.map((d) => `${d} 09:00:00 [info] hi\n`).join(""));
+  write(places.logs[0], "2026-11-01");
+  write(newer, "2026-12-30");
+  assert.equal(await check(), "CANNOT TELL");
+  write(places.logs[0], "2026-12-01", "2026-12-20");
+  write(newer, "2026-12-21", "2026-12-30");
+  assert.equal(await check(), "NO TRACE");
+});
+
+test("ignores log lines that only name the hidden check", async () => {
+  log({ extra: "2026-12-21 09:00:00 [info] opened /code/[umber-finch] worker forked/Umber-Finch-check\n" });
+  assert.equal(status(await scan(places), "Hidden device check"), "NO TRACE");
+});
+
+test("ignores web pages that only quote a tracker address", async () => {
+  cache("data_3", "<p>https://s-cdn.anthropic.com/images/123.gif?example</p>");
+  assert.equal((await scan(places)).sift.requests, 0);
+});
+
+test("shows a hidden check even when only the logs are left", async () => {
+  fs.rmSync(places.data[0], { recursive: true });
+  log({ extra: "2026-12-21 09:00:00 [info] [umber-finch] worker forked\n" });
+  assert.match(render(await scan(places), { version: "x" }), /LIKELY RAN/);
+});
+
+const noBlocking = (process.platform === "win32" || process.getuid?.() === 0) && "can't block files here";
+test("never calls something clean when it couldn't be read", { skip: noBlocking }, async () => {
+  app("clean");
+  cache("a_0", simple(CHAT));
+  const folder = path.join(places.data[0], "Cache", "Cache_Data");
+  fs.chmodSync(folder, 0);
+  const blocked = await scan(places).finally(() => fs.chmodSync(folder, 0o755));
+  assert.equal(status(blocked, "Sift tracker"), "CANNOT TELL");
+  assert.match(render(blocked, { version: "x" }), /could not be opened/);
+  fs.rmSync(path.join(folder, "a_0"));
+  cache("c_0", "unrelated");
+  app("siftCdnHost", "ion-dist.asar");
+  fs.chmodSync(path.join(places.app[0], "ion-dist.asar"), 0);
+  const partly = await scan(places);
+  assert.deepEqual(["Sift tracker", "Hidden check code"].map((name) => status(partly, name)), ["CANNOT TELL", "CANNOT TELL"]);
+  fs.chmodSync(places.data[0], 0);
+  const noData = await scan(places).finally(() => fs.chmodSync(places.data[0], 0o755));
+  assert.match(render(noData, { version: "x" }), /data folder could not be opened/);
+});
+
+test("hides session IDs and removes control codes", async () => {
+  cache("a_0", simple("https://s-cdn.anthropic.com/images/1.gif?bk=k&uu=x&t=%1B%5B2Jhello&%1B%5B31m=1"
+    + "&u=https%3A%2F%2Fclaude.ai%2Fcode%2Fsession_01MadeUpExampleValue99"));
+  const text = render(await scan(places, { showValues: true }), { version: "x", showValues: true });
+  assert.match(text, /claude\.ai\/code\/<id hidden>/);
+  assert.ok(!text.includes("\u001b") && !text.includes("MadeUpExample"));
+});
+
+test("uses the first installed app, not a leftover copy", async () => {
+  const old = path.join(root, "old");
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, "app.asar"), "umber-finch");
+  app("clean");
+  places.app.push(old);
+  assert.equal(status(await scan(places), "Hidden check code"), "REMOVED");
+});
+
+test("--data-dir doesn't mix in other logs", () => {
+  const inside = path.join(places.data[0], "logs");
+  fs.mkdirSync(inside);
+  fs.writeFileSync(path.join(inside, "main.log"), "2026-12-20 09:00:00 [info] hi\n");
+  const { stdout } = spawnSync(process.execPath, [CLI, "--json", "--data-dir", places.data[0], "--app-dir", places.app[0], "--code-dir", places.telemetry], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(stdout).logs.log_days, ["2026-12-20", "2026-12-20"]);
+});
+
+test("AI instructions use this exact version", () => {
+  const read = (name) => fs.readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8");
+  const { version } = JSON.parse(read("package.json"));
+  for (const name of ["README.md", "AGENTS.md", "skills/claude-tracker-check/SKILL.md"]) {
+    assert.ok(read(name).includes(`claude-tracker-check#v${version} --json`), name);
+  }
 });
 
 test("lists ID cookies without their values", { skip: !sqlite && "needs a newer Node.js" }, async () => {

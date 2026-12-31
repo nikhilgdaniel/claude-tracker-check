@@ -18,6 +18,13 @@ const PROFILE_FILES = ["Cache", "Cookies", "Network", "Local State", "Preference
 const isProfile = (dir) => list(dir).some((name) => PROFILE_FILES.includes(name));
 const newestFirst = (a, b) => b.localeCompare(a, "en", { numeric: true });
 const list = (p) => { try { return fs.readdirSync(p).sort(); } catch { return []; } };
+const isBlocked = (p) => { try { fs.readdirSync(p); return false; } catch (error) { return !["ENOENT", "ENOTDIR"].includes(error.code); } };
+const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
+const LONG_PART = /[\w-]{16,}/g;
+const hideIds = (code, value) => {
+  const text = clean(value).replace(ID, "<id hidden>");
+  return code === "u" || code === "rf" ? text.replace(LONG_PART, "<id hidden>") : text;
+};
 const pad = (n) => String(n).padStart(2, "0");
 export const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
@@ -78,7 +85,7 @@ function trackerUrls(bytes, last = true) {
     while (end < bytes.length && bytes[end] > 0x20 && bytes[end] < 0x7f) end++;
     if (end === bytes.length && !last) continue;
     const url = bytes.toString("latin1", at, end).split("GIF8")[0];
-    if (/\/images\/\d+\.gif\?./.test(url)) urls.push(url);
+    if (/\/images\/\d+\.gif\?/.test(url) && /[?&]bk=[^&]/.test(url) && /[?&]uu=[^&]/.test(url)) urls.push(url);
   }
   return urls;
 }
@@ -104,6 +111,7 @@ async function readCacheFile(file, scratch) {
 export async function scanSift(dataDirs, showValues) {
   const caches = dataDirs.flatMap((base) => [path.join(base, "Cache", "Cache_Data"),
     ...list(path.join(base, "Partitions")).map((n) => path.join(base, "Partitions", n, "Cache", "Cache_Data"))]);
+  const blocked = [...caches, ...dataDirs.map((base) => path.join(base, "Partitions"))].filter(isBlocked).length;
   const files = caches.flatMap((cache) => list(cache).map((name) => path.join(cache, name)));
   const requests = new Map();
   let unreadable = 0;
@@ -116,7 +124,7 @@ export async function scanSift(dataDirs, showValues) {
         for (const [url, date] of await readCacheFile(file, scratch)) {
           if (!requests.has(url)) requests.set(url, date);
         }
-      } catch { unreadable++; }
+      } catch (error) { if (error.code !== "ENOENT") unreadable++; }
     }
   }));
 
@@ -138,10 +146,10 @@ export async function scanSift(dataDirs, showValues) {
   const place = (code) => (order.includes(code) ? order.indexOf(code) : order.length);
   const items = [...values].sort(([a], [b]) => place(a) - place(b)).map(([code, counts]) => {
     const [group, meaning] = Object.hasOwn(FIELDS, code) ? FIELDS[code] : ["Unknown", "Not documented"];
-    const item = { code, group, meaning, requests: [...counts.values()].reduce((a, b) => a + b, 0) };
+    const item = { code: clean(code).slice(0, 40), group, meaning, requests: [...counts.values()].reduce((a, b) => a + b, 0) };
     if (showValues) {
       item.values = ALWAYS_HIDDEN.has(code) ? ["<id hidden>"]
-        : [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([value]) => value.replace(ID, "<id hidden>"));
+        : [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([value]) => hideIds(code, value));
     }
     return item;
   });
@@ -155,6 +163,7 @@ export async function scanSift(dataDirs, showValues) {
     items,
     cache_files_checked: files.length,
     cache_files_unreadable: unreadable,
+    cache_folders_blocked: blocked,
   };
 }
 
@@ -190,18 +199,30 @@ export async function scanCookies(dataDirs) {
   return { cookies, problems };
 }
 
+function joinRanges(ranges) {
+  const joined = [];
+  for (const [from, to] of ranges.sort((a, b) => a[0].localeCompare(b[0]))) {
+    const previous = joined.at(-1);
+    if (previous && Date.parse(from) - Date.parse(previous[1]) <= 86400000) {
+      if (to > previous[1]) previous[1] = to;
+    } else joined.push([from, to]);
+  }
+  return joined;
+}
+
 export function scanLogs(logDirs) {
   const versions = new Map();
-  let first = null;
-  let last = null;
+  const ranges = [];
   let mentions = 0;
   let starts = 0;
-  let unreadable = 0;
+  let unreadable = logDirs.filter(isBlocked).length;
   for (const dir of logDirs) {
     for (const name of list(dir).filter((n) => /^main.*\.log$/.test(n))) {
       let text;
       try { text = fs.readFileSync(path.join(dir, name), "latin1"); } catch { unreadable++; continue; }
       let current = null;
+      let first = null;
+      let last = null;
       for (const line of text.split("\n")) {
         const date = /^(20\d\d-\d\d-\d\d)[ T]/.exec(line)?.[1];
         if (date) {
@@ -209,8 +230,10 @@ export function scanLogs(logDirs) {
           if (!first || date < first) first = date;
           if (!last || date > last) last = date;
         }
-        if (/umber-finch/i.test(line)) mentions++;
-        if (/\[umber-finch\] worker forked/i.test(line)) starts++;
+        if (/^\S+ \S+ \[[^\]]+\]\s+\[umber-finch\]/i.test(line)) {
+          mentions++;
+          if (/\] worker forked/i.test(line)) starts++;
+        }
         if (line.includes("[updater]")) continue;
         const version = /(?:appVersion: '?|WindowsApps[\\/]+Claude_)(\d+\.\d+\.\d+)/.exec(line)?.[1];
         if (version && current) {
@@ -218,10 +241,13 @@ export function scanLogs(logDirs) {
           versions.set(version, [current < from ? current : from, current > to ? current : to]);
         }
       }
+      if (first) ranges.push([first, last]);
     }
   }
+  const periods = joinRanges(ranges);
   return {
-    log_days: first ? [first, last] : null,
+    log_days: periods.length ? [periods[0][0], periods.at(-1)[1]] : null,
+    log_periods: periods,
     versions_started: Object.fromEntries([...versions].sort((a, b) => a[1][0].localeCompare(b[1][0]))),
     umber_finch_mentions: mentions,
     umber_finch_starts: starts,
@@ -234,13 +260,13 @@ export function scanUmberFinch(dataDirs, logs) {
   const affected = Object.entries(logs.versions_started)
     .filter(([version, [from, to]]) => isAffected(version) && from <= UMBER_TEST.end && to >= UMBER_TEST.start)
     .map(([version]) => version);
-  const covered = Boolean(logs.log_days) && logs.log_days[0] <= UMBER_TEST.start && logs.log_days[1] >= UMBER_TEST.end;
+  const covered = logs.log_periods.some(([from, to]) => from <= UMBER_TEST.start && to >= UMBER_TEST.end);
   return {
-    marker_files: markers,
+    marker_files: markers.map(clean),
     log_mentions: logs.umber_finch_mentions,
     log_starts: logs.umber_finch_starts,
     affected_versions_started: affected,
-    logs_cover_test: covered && !logs.log_files_unreadable && dataDirs.some(isProfile),
+    logs_cover_test: covered && !logs.log_files_unreadable && dataDirs.some(isProfile) && !dataDirs.some(isBlocked),
   };
 }
 
@@ -250,6 +276,7 @@ export function scanInstalledApp(appDirs) {
   const problems = [];
   let read = 0;
   for (const dir of appDirs.filter(isDir)) {
+    if (read || problems.length) break;
     const names = new Set([...list(dir).filter((n) => n.endsWith(".asar")), "app.asar", "ion-dist.asar"]);
     for (const name of [...names].filter((n) => isFile(path.join(dir, n)))) {
       try {
@@ -263,7 +290,7 @@ export function scanInstalledApp(appDirs) {
       } catch { problems.push(`${name} in the installed app could not be read.`); }
     }
   }
-  return { found_app: read > 0, contains: found, problems };
+  return { found_app: read > 0, fully_read: read > 0 && !problems.length, contains: found, problems };
 }
 
 export function scanClaudeCode(dir) {
@@ -283,7 +310,7 @@ export function scanClaudeCode(dir) {
       Object.keys(body).forEach((key) => names.add(key));
     }
   }
-  return { unsent_events: events, event_types: types.size, item_names: [...names].sort(), files_unreadable: unreadable };
+  return { unsent_events: events, event_types: types.size, item_names: [...names].map(clean).sort(), files_unreadable: unreadable };
 }
 
 function storeApp(root, logs) {
@@ -301,13 +328,15 @@ export async function scan(places, { showValues = false } = {}) {
   const logs = scanLogs(places.logs);
   const { cookies, problems } = await scanCookies(places.data);
   const app = scanInstalledApp(storeApp(places.windowsApps, logs) ?? places.app);
+  const blocked = places.data.filter(isBlocked).length;
+  if (blocked) problems.push("Claude's data folder could not be opened. Check that your terminal is allowed to read it.");
   return {
     system: process.platform,
-    claude_found: places.data.some(isProfile),
+    claude_found: places.data.some(isProfile) || blocked > 0 || Boolean(logs.log_days) || app.found_app,
     sift: await scanSift(places.data, showValues),
     umber_finch: scanUmberFinch(places.data, logs),
     logs,
-    installed_app: { found_app: app.found_app, contains: app.contains },
+    installed_app: { found_app: app.found_app, fully_read: app.fully_read, contains: app.contains },
     id_cookies: cookies,
     claude_code: scanClaudeCode(places.telemetry),
     problems: [...problems, ...app.problems],

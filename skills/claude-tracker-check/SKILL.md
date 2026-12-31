@@ -5,7 +5,7 @@ description: Checks this computer for trackers in the Claude desktop app and exp
 
 # Claude tracker check
 
-1. Run `npx --yes github:nikhilgdaniel/claude-tracker-check --json`. It is read-only and makes no network requests once it has been downloaded.
+1. Run `npx --yes github:nikhilgdaniel/claude-tracker-check#v0.3.0 --json`. It is read-only and makes no network requests once it has been downloaded.
 2. Start with `results`: is the user still affected?
 3. Then explain what was sent, using `sift.items`, and what the user can do. `--request` prints a message they can send to Anthropic.
 
