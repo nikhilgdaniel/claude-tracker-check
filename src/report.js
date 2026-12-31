@@ -1,3 +1,5 @@
+import { EYE, bigNumber, bigWord } from "./art.js";
+import { GROUP_COLORS, SHORT } from "./facts.js";
 import { day } from "./scan.js";
 
 export const REQUEST = `To: privacy@anthropic.com
@@ -66,70 +68,164 @@ export function results(scan, today = new Date()) {
 
 const COLORS = { "STILL ACTIVE": 31, "LIKELY ACTIVE": 31, "UPDATE NOW": 31, "TRACE FOUND": 31, "LIKELY RAN": 31, "BUILT IN": 33, "FOUND BEFORE": 33, PRESENT: 33, "CANNOT TELL": 33, "NO TRACE": 32, REMOVED: 32, "NOT FOUND": 32 };
 
-export function render(scan, { version, details = false, showValues = false, color = false, today } = {}) {
-  const paint = (text, code) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
-  const out = [`claude-tracker-check ${version}`, "Read-only. Nothing left your computer.", ""];
-  if (!scan.claude_found) {
-    return [...out, "Claude desktop's files were not found on this computer.",
-      "If they are somewhere else, use --data-dir. See --help."].join("\n");
+
+function answer(list) {
+  const [sift, umber, code] = list.map((r) => r.status);
+  if (sift === "STILL ACTIVE") return ["YES", "It sent details about this computer to Sift, a fraud-detection company, in the last 7 days."];
+  if (code === "UPDATE NOW") return ["YES", "The hidden device check's code is still in your app. Update Claude."];
+  if (sift === "LIKELY ACTIVE") return ["MAYBE", "Probably. The Sift tracker is in your app, and it has sent details before."];
+  if (umber === "LIKELY RAN") return ["MAYBE", "The hidden device check likely ran on this computer."];
+  if (sift === "BUILT IN") return ["MAYBE", "The Sift tracker is in your app, but no saved requests were found."];
+  if (umber === "TRACE FOUND") return ["MAYBE", "There is a trace of the hidden device check."];
+  if (list.some((r) => r.status === "CANNOT TELL")) return ["MAYBE", "Can't tell. Some of the files needed for an answer are missing."];
+  if (sift === "FOUND BEFORE") return ["MAYBE", "Probably not now, but the Sift tracker was active before."];
+  return ["NO SIGN", "Nothing was found on this computer. That isn't proof."];
+}
+
+const TONES = { YES: [196, 196, 202, 202, 208, 214], MAYBE: [214, 214, 208, 208, 202, 202], "NO SIGN": [40, 41, 42, 37, 38, 33] };
+
+function wrap(text, width) {
+  const lines = [""];
+  for (const word of text.match(/(?:<id hidden>|\S)+/g) ?? []) {
+    const line = lines.at(-1);
+    if (line && line.length + word.length + 1 > width) lines.push(word);
+    else lines[lines.length - 1] = line ? `${line} ${word}` : word;
   }
-  out.push(paint("AM I STILL AFFECTED?", 1));
-  for (const { name, status, detail } of results(scan, today)) {
-    out.push(`  ${paint(status.padEnd(14), COLORS[status])} ${name}: ${detail}`);
+  return lines;
+}
+
+export function render(scan, { version, details = false, showValues = false, color = false, width = 80, today } = {}) {
+  const size = Math.min(Math.max(width, 50), 100) - 1;
+  const paint = (text, code) => (color && text ? `\u001b[${code}m${text}\u001b[0m` : text);
+  const dim = (text) => paint(text, 2);
+  const out = [paint(`claude-tracker-check ${version}`, 1), dim("Read-only. Nothing left your computer.")];
+  const title = (text) => out.push("", "", paint(text, 1), "");
+  const say = (text, style = (t) => t, indent = 2) => {
+    for (const line of wrap(text, size - indent)) out.push(" ".repeat(indent) + style(line));
+  };
+  const row = (label, text, { pad = 19, code = 36, indent = 2 } = {}) => {
+    const start = Math.max(pad, label.length + 2);
+    wrap(text, size - indent - start).forEach((line, i) => {
+      out.push(" ".repeat(indent) + (i ? " ".repeat(start) : paint(label, code) + " ".repeat(start - label.length)) + line);
+    });
+  };
+
+  if (!scan.claude_found) {
+    out.push("");
+    say("Claude desktop's files were not found on this computer.");
+    say("If they are somewhere else, use --data-dir. See --help.");
+    return out.join("\n");
   }
 
   const { sift, umber_finch: umber, claude_code: code } = scan;
+  const list = results(scan, today);
+  const [word, verdict] = answer(list);
+  const tone = (n) => `1;38;5;${TONES[word][n]}`;
+  out.push("", "", `  ${paint("IS CLAUDE DESKTOP STILL TRACKING YOU?", 1)}`, "");
+  const letters = bigWord(word);
+  if (2 + EYE[0].length + 4 + letters[0].length <= size) {
+    EYE.forEach((line, i) => {
+      const lid = tone(Math.min(i, 5));
+      const middle = paint(line.slice(9, 18), i && i < 6 ? 1 : lid);
+      const letter = letters[i] ? `    ${paint(letters[i].trimEnd(), tone(i))}` : "";
+      out.push(`  ${paint(line.slice(0, 9), lid)}${middle}${paint(letter ? line.slice(18) : line.slice(18).trimEnd(), lid)}${letter}`);
+    });
+  } else letters.forEach((line, i) => out.push(`  ${paint(line.trimEnd(), tone(i))}`));
+  out.push("");
+  say(verdict, (line) => paint(line, 1));
+
+  const groups = new Map();
+  for (const item of sift.items) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
   if (sift.requests) {
-    const groups = new Map();
-    for (const item of sift.items) groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
-    out.push("", paint("WHAT WAS SENT ABOUT YOU", 1),
-      `  ${plural(sift.items.length, "item")} to s-cdn.anthropic.com, the address used for Sift, a fraud-detection company`,
-      `  Requests with your user ID: ${sift.requests_with_user_id} of ${sift.requests}`,
-      `  Requests from a specific page, such as a chat: ${sift.requests_from_specific_pages} of ${sift.requests}`);
-    for (const [group, items] of groups) {
-      if (details || showValues) {
-        out.push(`  ${group}`);
-        for (const item of items) {
-          const values = item.values ? `: ${item.values.map((v) => v.slice(0, 100) || "(empty)").join("; ")}` : "";
-          out.push(`    - ${item.meaning} [${item.code}]${values}`);
-        }
-      } else if (group !== "Tracker's own") {
-        const names = [...new Set(items.map((i) => i.meaning.replace(/ \((second check|hashed).*\)$/, "")))];
-        const more = names.length > 4 ? `, and ${names.length - 4} more` : "";
-        out.push(`  - ${group}: ${names.slice(0, 4).join(", ")}${more}`);
+    const tiles = [
+      [sift.requests, "requests saved", "on this computer", 196],
+      [sift.requests_with_user_id, "carried your", "user ID", 208],
+      [sift.items.length, "different", "details sent", 201],
+      [sift.requests_from_specific_pages, "from a chat or", "other specific page", 45],
+    ].map(([n, first, second, shade]) => [...bigNumber(n).map((line) => [line, `1;38;5;${shade}`]), [first, 1], [second, 2]]);
+    const tile = Math.max(19, ...tiles.map((t) => t[0][0].length + 2));
+    const fit = Math.max(1, Math.floor((size - 2) / tile));
+    const each = fit === 3 ? 2 : fit;
+    for (let from = 0; from < tiles.length; from += each) {
+      out.push("");
+      const shown = tiles.slice(from, from + each);
+      for (let line = 0; line < 5; line++) {
+        out.push(`  ${shown.map((t, i) => {
+          const [text, style] = t[line];
+          const last = i === shown.length - 1;
+          return paint(text.trimEnd(), style) + (last ? "" : " ".repeat(tile - text.trimEnd().length));
+        }).join("")}`.trimEnd());
       }
     }
-    out.push("  Old requests get erased, so the real number may be higher.");
+    out.push("");
+    const most = Math.max(...[...groups.values()].map((items) => items.length));
+    const long = Math.min(20, most);
+    for (const [group, items] of groups) {
+      const bar = "▇".repeat(Math.max(1, Math.round((items.length / most) * long)));
+      const room = size - 2 - 20 - long - 5;
+      let examples = "";
+      for (const item of items) {
+        const next = SHORT[item.code] && `${examples}${examples ? ", " : ""}${SHORT[item.code]}`;
+        if (next && next.length <= room) examples = next;
+      }
+      const count = String(items.length).padStart(3);
+      out.push(`  ${group.padEnd(20)}${paint(bar, `38;5;${GROUP_COLORS[group] ?? 244}`)}${" ".repeat(long - bar.length)}${paint(count, 1)}${examples ? `  ${dim(examples)}` : ""}`);
+    }
   }
+  out.push("");
+  for (const { name, status, detail } of list) row(`● ${status}`, `${name}: ${detail}`, { pad: 17, code: `1;${COLORS[status]}` });
+  const extras = [];
+  if (scan.id_cookies.length) extras.push(plural(scan.id_cookies.length, "long-term ID"));
+  if (code.unsent_events) extras.push(plural(code.unsent_events, "unsent Claude Code event"));
+  if (extras.length) row("● ALSO SAVED", extras.join(" and "), { pad: 17, code: "1;36" });
 
-  if (scan.id_cookies.length) {
-    out.push("", paint("LONG-TERM ID COOKIES", 1));
-    for (const cookie of scan.id_cookies) out.push(`  - ${cookie.name}: ${cookie.meaning}, since ${cookie.created}`);
-  }
-  if (code.unsent_events) {
-    out.push("", paint("CLAUDE CODE", 1),
-      `  ${plural(code.unsent_events, "usage event")} that failed to send ${code.unsent_events === 1 ? "is" : "are"} saved here. Sent events are not kept.`);
-    if (details || showValues) out.push(`  Items in them: ${code.item_names.join(", ")}`);
+  if (details || showValues) {
+    if (sift.requests) {
+      title("EVERYTHING THAT WAS SENT");
+      say("To Sift, through s-cdn.anthropic.com. Old requests get erased, so there may have been more.", dim);
+      for (const [group, items] of groups) {
+        out.push("");
+        say(group, (line) => paint(line, `1;38;5;${GROUP_COLORS[group] ?? 244}`));
+        for (const item of items) {
+          const values = item.values ? `: ${item.values.map((v) => v.slice(0, 100) || "(empty)").join("; ")}` : "";
+          row(item.code, item.meaning + values, { pad: 6, code: 2, indent: 4 });
+        }
+      }
+    }
+    if (scan.id_cookies.length) {
+      title("LONG-TERM IDS SAVED BY CLAUDE'S APP");
+      for (const cookie of scan.id_cookies) row(cookie.name, `${cookie.meaning}, since ${cookie.created}`, { pad: 21 });
+    }
+    if (code.unsent_events) {
+      title("CLAUDE CODE");
+      say(`${plural(code.unsent_events, "usage event")} that failed to send ${code.unsent_events === 1 ? "is" : "are"} saved here. Sent events are not kept.`);
+      row("Items in them", code.item_names.join(", "));
+    }
   }
   if (details && (umber.marker_files.length || umber.log_mentions || umber.affected_versions_started.length)) {
-    out.push("", paint("HIDDEN DEVICE CHECK", 1),
-      `  Marker files: ${umber.marker_files.join(", ") || "none"}`,
-      `  Log lines that mention it: ${umber.log_mentions}, showing it start: ${umber.log_starts}`,
-      `  Affected versions you used: ${umber.affected_versions_started.join(", ") || "none"}`);
+    title("HIDDEN DEVICE CHECK");
+    row("Marker files", umber.marker_files.join(", ") || "none");
+    row("Log lines", `${umber.log_mentions} mention it, ${umber.log_starts} show it start`);
+    row("Affected versions", `${umber.affected_versions_started.join(", ") || "none"}`);
   }
 
   const unreadable = sift.cache_files_unreadable + scan.logs.log_files_unreadable + code.files_unreadable;
   const notes = [...scan.problems];
   if (unreadable) notes.push(`${plural(unreadable, "file")} could not be read. Quit Claude and try again.`);
   if (sift.cache_folders_blocked) notes.push("A cache folder could not be opened. Check that your terminal is allowed to read it.");
-  if (notes.length) out.push("", paint("NOT CHECKED", 1), ...notes.map((n) => `  - ${n}`));
+  if (notes.length) {
+    title("NOT CHECKED");
+    for (const note of notes) row("-", note, { pad: 2, code: 33 });
+  }
 
-  out.push("", paint("WHAT YOU CAN DO", 1));
-  if (scan.installed_app.contains.umber_finch) out.push("  - Update Claude to remove the hidden check's code.");
-  out.push("  - Ask Anthropic for your data: npx github:nikhilgdaniel/claude-tracker-check --request");
-  if (!details && !showValues && sift.requests) out.push("  - See every item: npx github:nikhilgdaniel/claude-tracker-check --details");
-  out.push("", "This shows traces on this computer. Only Anthropic can say what it holds on you.",
-    showValues ? "PRIVATE: this report shows your own values. Don't post it."
-      : "Your IDs and personal values are hidden. Read this before you share it.");
+  out.push("");
+  if (scan.installed_app.contains.umber_finch) row("Update Claude", "This removes the hidden check's code");
+  row("Check yours", "npx claude-tracker-check", { code: "1;38;5;214" });
+  if (!details && !showValues) row("See everything", "npx claude-tracker-check --details");
+  row("Get your data", "npx claude-tracker-check --request");
+  out.push("");
+  say("Only shows traces on this computer. Old requests get erased.", dim);
+  if (showValues) say("PRIVATE: this report shows your own values. Don't post it.", (line) => paint(line, "1;31"));
+  else say("Your IDs and personal values are hidden. Read this before you share it.", dim);
   return out.join("\n");
 }

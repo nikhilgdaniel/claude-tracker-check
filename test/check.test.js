@@ -249,6 +249,26 @@ test("hides session IDs and removes control codes", async () => {
   assert.ok(!text.includes("\u001b") && !text.includes("MadeUpExample"));
 });
 
+test("fits the window and starts with a plain answer", async () => {
+  cache("a_0", simple(CHAT));
+  log();
+  app("clean");
+  const found = await scan(places);
+  for (const width of [60, 80, 200]) {
+    for (const details of [false, true]) {
+      const lines = render(found, { version: "x", width, details }).split("\n");
+      assert.ok(lines.every((line) => line.length < Math.min(width, 100)), `${width}`);
+      assert.ok(lines.every((line) => line === line.trimEnd()));
+    }
+  }
+  const plain = render(found, { version: "x" });
+  assert.match(plain, /TRACKING YOU\?[^]*It sent details about this computer to Sift/);
+  assert.equal(render(found, { version: "x", color: true }).replace(/\u001b\[[\d;]*m/g, ""), plain);
+  const later = new Date();
+  later.setDate(later.getDate() + 30);
+  assert.match(render(found, { version: "x", today: later }), /Probably not now/);
+});
+
 test("uses the first installed app, not a leftover copy", async () => {
   const old = path.join(root, "old");
   fs.mkdirSync(old);
@@ -270,7 +290,7 @@ test("AI instructions use this exact version", () => {
   const read = (name) => fs.readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8");
   const { version } = JSON.parse(read("package.json"));
   for (const name of ["README.md", "AGENTS.md", "skills/claude-tracker-check/SKILL.md"]) {
-    assert.ok(read(name).includes(`claude-tracker-check#v${version} --json`), name);
+    assert.ok(read(name).includes(`claude-tracker-check@${version} --json`), name);
   }
 });
 

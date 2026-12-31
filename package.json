@@ -1,13 +1,16 @@
 {
   "name": "claude-tracker-check",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "See what trackers in the Claude desktop app recorded about you. Read-only, offline and private by default.",
   "type": "module",
   "bin": { "claude-tracker-check": "bin/cli.js" },
   "files": ["bin", "src", "skills", "AGENTS.md"],
   "engines": { "node": ">=18" },
   "scripts": { "test": "node --test" },
-  "keywords": ["claude", "privacy", "tracker", "fingerprinting", "umber-finch", "sift"],
+  "keywords": ["claude", "claude-desktop", "anthropic", "privacy", "tracker", "fingerprinting", "umber-finch", "sift", "cli"],
+  "author": "nikhilgdaniel",
+  "homepage": "https://github.com/nikhilgdaniel/claude-tracker-check#readme",
+  "bugs": { "url": "https://github.com/nikhilgdaniel/claude-tracker-check/issues" },
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/nikhilgdaniel/claude-tracker-check.git" }
 }

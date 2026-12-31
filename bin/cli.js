@@ -11,7 +11,7 @@ const HELP = `claude-tracker-check ${version}
 See what trackers in the Claude desktop app recorded about you.
 Read-only. Nothing leaves your computer.
 
-Usage: npx github:nikhilgdaniel/claude-tracker-check [options]
+Usage: npx claude-tracker-check [options]
 
   --details          List every item that was sent
   --show-values      Show your own values too (IDs stay hidden). Don't share this
@@ -36,7 +36,7 @@ async function main() {
       out: text, "data-dir": text, "app-dir": text, "log-dir": text, "code-dir": text,
     } }));
   } catch (error) {
-    console.error(`${error.message}\nSee npx github:nikhilgdaniel/claude-tracker-check --help`);
+    console.error(`${error.message}\nSee npx claude-tracker-check --help`);
     return 2;
   }
   if (options.help) return console.log(HELP);
@@ -57,10 +57,10 @@ async function main() {
   const showValues = options["show-values"];
   if (process.stderr.isTTY) console.error("Checking Claude's files. This can take up to a minute...\n");
   const found = await scan(places, { showValues });
-  const report = (color) => (options.json
+  const report = (onScreen) => (options.json
     ? JSON.stringify({ tool: "claude-tracker-check", version, contains_personal_values: showValues, results: results(found), ...found }, null, 2)
-    : render(found, { version, details: options.details, showValues, color }));
-  console.log(report(Boolean(process.stdout.isTTY) && !process.env.NO_COLOR));
+    : render(found, { version, details: options.details, showValues, color: onScreen && process.stdout.isTTY && !process.env.NO_COLOR, width: (onScreen && process.stdout.columns) || 80 }));
+  console.log(report(true));
   if (options.out) {
     try {
       fs.writeFileSync(options.out, `${report(false)}\n`, { flag: "wx", mode: 0o600 });

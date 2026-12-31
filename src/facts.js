@@ -90,11 +90,11 @@ export const FIELDS = {
 export const ALWAYS_HIDDEN = new Set(["ui", "uu", "S", "P"]);
 
 export const COOKIES = {
-  "__ssid": "ID cookie the Sift script reads and writes",
+  "__ssid": "ID the Sift script reads and writes",
   "anthropic-device-id": "Anthropic's device ID",
-  "_fbp": "Browser ID cookie used by Meta (Facebook)",
-  "ajs_user_id": "User ID cookie used by Segment-style analytics",
-  "ajs_anonymous_id": "Anonymous ID cookie used by Segment-style analytics",
+  "_fbp": "Browser ID used by Meta (Facebook)",
+  "ajs_user_id": "User ID for Segment-style analytics",
+  "ajs_anonymous_id": "Anonymous ID for Segment-style analytics",
   "__stripe_mid": "Stripe fraud-prevention ID",
 };
 
@@ -107,3 +107,20 @@ export const BUILD_MARKERS = {
 export const UMBER_TEST = { start: "2026-12-15", end: "2026-12-27" };
 const AFFECTED = [/^19\.28495\.\d+$/, /^19\.39161\.[0-7]$/, /^19\.56994\.\d+$/, /^20\.3155\.[01]$/, /^20\.5529\.0$/];
 export const isAffected = (version) => AFFECTED.some((pattern) => pattern.test(version));
+
+export const SHORT = {
+  ui: "user ID", uu: "device ID", S: "session ID", P: "partner ID",
+  t: "page title", u: "page address", rf: "last page", tm: "time",
+  ft: "time zone", l: "language", to: "clock offset",
+  ua: "app version", bn: "browser", p: "system", np: "plugins",
+  hc: "processor", fdm: "memory", tp: "touch",
+  sw: "screen size", ow: "window size", cd: "colors", fhdr: "HDR",
+  fvch: "graphics card", cf: "drawing", fad: "sound", fmf: "math",
+  inc: "private browsing", ab: "ad blocker", wd: "automation", dt: "Do Not Track",
+  bk: "customer key", v: "script version", r: "random number",
+};
+
+export const GROUP_COLORS = {
+  Identity: 196, Activity: 208, Region: 178, "Browser and system": 40, Hardware: 37,
+  Display: 39, Fingerprint: 99, "Checks on you": 201, "Tracker's own": 244,
+};

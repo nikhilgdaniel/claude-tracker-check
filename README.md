@@ -1,12 +1,16 @@
 # claude-tracker-check
 
-Find out what trackers in the Claude desktop app recorded about you, and whether you're still affected.
+**Is Claude Desktop still tracking you? One command shows what your own computer says.**
+
+![Example report with made-up data](https://raw.githubusercontent.com/nikhilgdaniel/claude-tracker-check/main/docs/example.png)
+
+Claude's desktop app has sent device details to Sift, a fraud-detection company, through `s-cdn.anthropic.com`. In December 2026, it also ran a hidden device check on some accounts. This tool looks for traces of both.
 
 ```bash
-npx github:nikhilgdaniel/claude-tracker-check
+npx claude-tracker-check
 ```
 
-You need [Node.js](https://nodejs.org) 18 or later, and [Git](https://git-scm.com). Checking ID cookies needs a more recent version.
+You need [Node.js](https://nodejs.org) 18 or later. Checking ID cookies needs a more recent version. If it asks to install the package, type `y`. In PowerShell on Windows, if `npx` is blocked, type `npx.cmd` instead.
 
 - **Read-only.** It doesn't change or delete any of Claude's files.
 - **Offline.** Once it has been downloaded, it makes no network requests.
@@ -15,38 +19,21 @@ You need [Node.js](https://nodejs.org) 18 or later, and [Git](https://git-scm.co
 
 This is an unofficial project. It is not connected to Anthropic or Sift.
 
-## What you'll see
-
-This example is made up:
-
-```text
-AM I STILL AFFECTED?
-  STILL ACTIVE   Sift tracker: 14 saved requests, latest 2026-12-30
-  NO TRACE       Hidden device check: You used an affected version. Reassuring, not proof
-  REMOVED        Hidden check code: Its code is not in your version
-
-WHAT WAS SENT ABOUT YOU
-  - Identity: User ID passed in by the app, Long-term device ID, Session ID
-  - Fingerprint: How your computer draws a hidden image, Graphics card, ...
-```
-
-In PowerShell on Windows, if `npx` is blocked, type `npx.cmd` instead.
-
 ## Let your AI assistant run it
 
 Paste this into an assistant that can run commands on your computer, such as Claude Code or Codex:
 
-> Run `npx --yes github:nikhilgdaniel/claude-tracker-check#v0.3.0 --json` on my computer. It is a read-only privacy check. Tell me in plain language whether I'm still affected, what was sent about me, and what I can do. Separate what my files show from what Anthropic has confirmed and what researchers claim. Don't use `--show-values`, and don't send the results anywhere.
+> Run `npx --yes claude-tracker-check@0.3.1 --json` on my computer. It is a read-only privacy check. Tell me in plain language whether I'm still affected, what was sent about me, and what I can do. Separate what my files show from what Anthropic has confirmed and what researchers claim. Don't use `--show-values`, and don't send the results anywhere.
 
-If your assistant can't run commands, such as ChatGPT in a browser, run `npx github:nikhilgdaniel/claude-tracker-check --details` yourself, read the report, and paste it in.
+If your assistant can't run commands, such as ChatGPT in a browser, run `npx claude-tracker-check --details` yourself, read the report, and paste it in.
 
-There is also a [skill](skills/claude-tracker-check/SKILL.md) for Claude Code. Copy the `skills/claude-tracker-check` folder into `~/.claude/skills`.
+There is also a [skill](https://github.com/nikhilgdaniel/claude-tracker-check/tree/main/skills/claude-tracker-check) for Claude Code. Copy the `skills/claude-tracker-check` folder into `~/.claude/skills`.
 
 ## Options
 
 | Option | What it does |
 |---|---|
-| `--details` | Lists every item that was sent |
+| `--details` | Lists every item that was sent, the IDs saved on your computer and more |
 | `--show-values` | Shows your own values too. **Don't post this**, because it can include chat titles |
 | `--request` | Prints a message asking Anthropic for your data and its deletion |
 | `--json` | Prints the results as JSON |
