@@ -85,7 +85,7 @@ There is also a [skill](skills/claude-tracker-check/SKILL.md) for Claude Code. C
 
 - It finds traces on your computer. It can't see your phone, your browser or Anthropic's servers.
 - Old requests get erased, so the real number may be higher.
-- It has only been run on macOS so far. Windows and Linux support is based on public reports from real computers and tested with made-up files.
+- The tests pass on real Windows, Linux and macOS machines, but they use made-up files. Only macOS has been checked with a real copy of Claude. Where Windows and Linux keep the files is based on public reports.
 - Later versions of Claude may store things differently.
 
 ## Help improve it
