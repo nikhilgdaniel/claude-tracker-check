@@ -18,3 +18,5 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - if: github.event_name == 'push'
+        run: npx --yes "github:${{ github.repository }}#${{ github.sha }}"
