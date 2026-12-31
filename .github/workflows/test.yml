@@ -19,6 +19,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm test
       - if: github.event_name == 'push'
-        run: npx --yes github:${{ github.repository }}
+        working-directory: ${{ runner.temp }}
+        run: npx --yes claude-tracker-check
       - if: github.event_name == 'push'
         run: npx --yes "github:${{ github.repository }}#${{ github.ref_name }}" --json
