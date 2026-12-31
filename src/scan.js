@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ALWAYS_HIDDEN, BUILD_MARKERS, COOKIES, FIELDS, UMBER_TEST, UMBER_VERSIONS } from "./facts.js";
+import { ALWAYS_HIDDEN, BUILD_MARKERS, COOKIES, FIELDS, UMBER_TEST, isAffected } from "./facts.js";
 
 const TRACKER_URL = "https://s-cdn.anthropic.com/images/";
 const SIMPLE_CACHE_MAGIC = Buffer.from("305c72a71b6dfbfc", "hex");
@@ -11,8 +11,12 @@ const OVERLAP = 64 * 1024;
 const GENERAL_PAGE = /^\/(new|login|logout|explore|recents|settings|projects|code|artifacts)?\/?$/;
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{22,}|\b[0-9a-f]{24,}\b/gi;
 
-const isDir = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
-const isFile = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() ?? false;
+const info = (p) => { try { return fs.statSync(p); } catch { return null; } };
+const isDir = (p) => info(p)?.isDirectory() ?? false;
+const isFile = (p) => info(p)?.isFile() ?? false;
+const PROFILE_FILES = ["Cache", "Cookies", "Network", "Local State", "Preferences"];
+const isProfile = (dir) => list(dir).some((name) => PROFILE_FILES.includes(name));
+const newestFirst = (a, b) => b.localeCompare(a, "en", { numeric: true });
 const list = (p) => { try { return fs.readdirSync(p).sort(); } catch { return []; } };
 const pad = (n) => String(n).padStart(2, "0");
 export const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -32,21 +36,27 @@ export function defaultPlaces(platform = process.platform, env = process.env, ho
     const roaming = env.APPDATA || path.join(home, "AppData", "Roaming");
     const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
     const packages = path.join(local, "Packages");
-    const data = [path.join(roaming, "Claude"),
-      ...list(packages).filter((n) => n.startsWith("Claude_"))
-        .map((n) => path.join(packages, n, "LocalCache", "Roaming", "Claude"))];
+    const profiles = (dir) => [dir, ...list(dir).map((n) => path.join(dir, n)).filter(isDir)];
+    const places = (roamingDir, localDir) => [path.join(roamingDir, "Claude"), ...profiles(path.join(localDir, "Claude-Data"))];
+    const stores = list(packages).filter((n) => /^Claude\w*_/.test(n)).map((n) => path.join(packages, n, "LocalCache"));
+    const current = [...places(roaming, local),
+      ...stores.flatMap((s) => [...places(path.join(s, "Roaming"), path.join(s, "Local")), path.join(s, "Local", "Claude")])];
+    const data = current.flatMap((d) => [d, path.join(d, "from-old-data-folder")]);
     const installs = path.join(local, "AnthropicClaude");
+    const [newest] = list(installs).filter((n) => n.startsWith("app-")).sort(newestFirst);
     return {
       data,
-      app: list(installs).filter((n) => n.startsWith("app-")).map((n) => path.join(installs, n, "resources")),
-      logs: data.map((d) => path.join(d, "logs")),
+      app: newest ? [path.join(installs, newest, "resources")] : [],
+      windowsApps: path.join(env.ProgramW6432 || env.ProgramFiles || "C:\\Program Files", "WindowsApps"),
+      logs: [path.join(local, "Claude", "Logs"), ...data.map((d) => path.join(d, "logs"))],
       telemetry: code,
     };
   }
   const data = [path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "Claude")];
   return {
     data,
-    app: ["/usr/lib/claude-desktop/resources", "/opt/Claude/resources"],
+    app: ["/usr/lib/claude-desktop/resources", "/usr/lib/claude-desktop/node_modules/electron/dist/resources",
+      "/opt/claude-desktop/resources", "/opt/Claude/resources"],
     logs: data.map((d) => path.join(d, "logs")),
     telemetry: code,
   };
@@ -76,15 +86,15 @@ function trackerUrls(bytes, last = true) {
 async function readCacheFile(file, scratch) {
   const handle = await fs.promises.open(file, "r");
   try {
-    const info = await handle.stat();
-    if (!info.isFile()) return [];
+    const stat = await handle.stat();
+    if (!stat.isFile()) return [];
     const { bytesRead } = await handle.read(scratch, 0, scratch.length, 0);
     if (bytesRead >= 24 && scratch.subarray(0, 8).equals(SIMPLE_CACHE_MAGIC)) {
       const end = Math.min(24 + scratch.readUInt32LE(12), bytesRead);
-      return trackerUrls(scratch.subarray(24, end)).map((url) => [url, day(info.mtime)]);
+      return trackerUrls(scratch.subarray(24, end)).map((url) => [url, day(stat.mtime)]);
     }
     const found = [];
-    readPieces(handle.fd, info.size, (piece, last) => { found.push(...trackerUrls(piece, last).map((url) => [url, null])); });
+    readPieces(handle.fd, stat.size, (piece, last) => { found.push(...trackerUrls(piece, last).map((url) => [url, null])); });
     return found;
   } finally {
     await handle.close();
@@ -185,6 +195,7 @@ export function scanLogs(logDirs) {
   let first = null;
   let last = null;
   let mentions = 0;
+  let starts = 0;
   let unreadable = 0;
   for (const dir of logDirs) {
     for (const name of list(dir).filter((n) => /^main.*\.log$/.test(n))) {
@@ -199,7 +210,9 @@ export function scanLogs(logDirs) {
           if (!last || date > last) last = date;
         }
         if (/umber-finch/i.test(line)) mentions++;
-        const version = /appVersion: '([\d.]+)'/.exec(line)?.[1];
+        if (/\[umber-finch\] worker forked/i.test(line)) starts++;
+        if (line.includes("[updater]")) continue;
+        const version = /(?:appVersion: '?|WindowsApps[\\/]+Claude_)(\d+\.\d+\.\d+)/.exec(line)?.[1];
         if (version && current) {
           const [from, to] = versions.get(version) ?? [current, current];
           versions.set(version, [current < from ? current : from, current > to ? current : to]);
@@ -211,6 +224,7 @@ export function scanLogs(logDirs) {
     log_days: first ? [first, last] : null,
     versions_started: Object.fromEntries([...versions].sort((a, b) => a[1][0].localeCompare(b[1][0]))),
     umber_finch_mentions: mentions,
+    umber_finch_starts: starts,
     log_files_unreadable: unreadable,
   };
 }
@@ -218,14 +232,15 @@ export function scanLogs(logDirs) {
 export function scanUmberFinch(dataDirs, logs) {
   const markers = dataDirs.flatMap((d) => list(d).filter((n) => n.startsWith("umber-finch") && !n.endsWith(".bin")));
   const affected = Object.entries(logs.versions_started)
-    .filter(([version, [from, to]]) => UMBER_VERSIONS.has(version) && from <= UMBER_TEST.end && to >= UMBER_TEST.start)
+    .filter(([version, [from, to]]) => isAffected(version) && from <= UMBER_TEST.end && to >= UMBER_TEST.start)
     .map(([version]) => version);
   const covered = Boolean(logs.log_days) && logs.log_days[0] <= UMBER_TEST.start && logs.log_days[1] >= UMBER_TEST.end;
   return {
     marker_files: markers,
     log_mentions: logs.umber_finch_mentions,
+    log_starts: logs.umber_finch_starts,
     affected_versions_started: affected,
-    logs_cover_test: covered && !logs.log_files_unreadable,
+    logs_cover_test: covered && !logs.log_files_unreadable && dataDirs.some(isProfile),
   };
 }
 
@@ -235,7 +250,8 @@ export function scanInstalledApp(appDirs) {
   const problems = [];
   let read = 0;
   for (const dir of appDirs.filter(isDir)) {
-    for (const name of list(dir).filter((n) => n.endsWith(".asar") && isFile(path.join(dir, n)))) {
+    const names = new Set([...list(dir).filter((n) => n.endsWith(".asar")), "app.asar", "ion-dist.asar"]);
+    for (const name of [...names].filter((n) => isFile(path.join(dir, n)))) {
       try {
         const fd = fs.openSync(path.join(dir, name), "r");
         try {
@@ -270,13 +286,24 @@ export function scanClaudeCode(dir) {
   return { unsent_events: events, event_types: types.size, item_names: [...names].sort(), files_unreadable: unreadable };
 }
 
+function storeApp(root, logs) {
+  if (!root) return null;
+  for (const version of Object.keys(logs.versions_started).sort(newestFirst)) {
+    for (const type of ["x64", "arm64"]) {
+      const dir = path.join(root, `Claude_${version}.0_${type}__pzs8sxrjxfjjc`, "app", "resources");
+      if (isFile(path.join(dir, "app.asar"))) return [dir];
+    }
+  }
+  return null;
+}
+
 export async function scan(places, { showValues = false } = {}) {
   const logs = scanLogs(places.logs);
   const { cookies, problems } = await scanCookies(places.data);
-  const app = scanInstalledApp(places.app);
+  const app = scanInstalledApp(storeApp(places.windowsApps, logs) ?? places.app);
   return {
     system: process.platform,
-    claude_found: places.data.some(isDir),
+    claude_found: places.data.some(isProfile),
     sift: await scanSift(places.data, showValues),
     umber_finch: scanUmberFinch(places.data, logs),
     logs,

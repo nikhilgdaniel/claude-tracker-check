@@ -30,6 +30,8 @@ WHAT WAS SENT ABOUT YOU
   - Fingerprint: How your computer draws a hidden image, Graphics card, ...
 ```
 
+In PowerShell on Windows, if `npx` is blocked, type `npx.cmd` instead.
+
 ## Let your AI assistant run it
 
 Paste this into an assistant that can run commands on your computer, such as Claude Code or Codex:
@@ -59,6 +61,7 @@ There is also a [skill](skills/claude-tracker-check/SKILL.md) for Claude Code. C
 | `LIKELY ACTIVE` | There are saved requests, and the tracker's settings are in your version |
 | `BUILT IN` | The settings are in your version, but no saved requests were found |
 | `FOUND BEFORE` | There are saved requests, but no settings were found in your version |
+| `LIKELY RAN` | Your logs show the hidden check starting, or there is a file that researchers say means a report was accepted |
 | `TRACE FOUND` | There is a file or log line from the hidden check. This doesn't prove it ran |
 | `NO TRACE` | Your logs cover the whole test and don't mention it. This isn't proof |
 | `REMOVED` | The hidden check's code isn't in your version |
@@ -72,6 +75,7 @@ There is also a [skill](skills/claude-tracker-check/SKILL.md) for Claude Code. C
 | A hidden device check, called Umber Finch, ran from December 15 to 27, 2026, on fewer than 10% of Free, Pro, Max and Ultra desktop accounts | [Confirmed by Anthropic][anthropic] |
 | It collected hashed device IDs, hardware, system, security, network and region details, and its code was broader than needed | [Confirmed by Anthropic][anthropic] |
 | The Mac code could read 37 items | [Patrick Wardle's analysis][wardle] of the code, not a record of what was sent |
+| Which versions contained the check, where Windows and Linux keep the files, and what the traces mean | [Umber-Finch-check][umber] and reports from its users |
 | Claude Desktop sends device details through `s-cdn.anthropic.com` | [Published cache evidence][bellamy]. This tool checks your own copy |
 | Sift is an Anthropic vendor for fraud and abuse detection | [Anthropic's vendor list][vendors] |
 | A second check, Glistening Summit, was in one version but switched off | [LiteLoaderCC's report][lite]. The authors also offer a tool for studying these checks |
@@ -80,7 +84,7 @@ There is also a [skill](skills/claude-tracker-check/SKILL.md) for Claude Code. C
 
 - It finds traces on your computer. It can't see your phone, your browser or Anthropic's servers.
 - Old requests get erased, so the real number may be higher.
-- It has only been run on macOS so far. Windows and Linux support hasn't been tried on real computers yet.
+- It has only been run on macOS so far. Windows and Linux support is based on public reports from real computers and tested with made-up files.
 - Later versions of Claude may store things differently.
 
 ## Help improve it
@@ -93,4 +97,5 @@ Run the tests with `npm test`.
 [wardle]: https://objective-see.org/blog/blog_0x8B.html
 [bellamy]: https://github.com/DavidBellamy/claude-sift-beacon-evidence
 [vendors]: https://trust.anthropic.com/subprocessors
+[umber]: https://github.com/LayoutXML/Umber-Finch-check
 [lite]: https://github.com/LiteLoaderCC/claude-risk-control-report

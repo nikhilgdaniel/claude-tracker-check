@@ -105,4 +105,5 @@ export const BUILD_MARKERS = {
 };
 
 export const UMBER_TEST = { start: "2026-12-15", end: "2026-12-27" };
-export const UMBER_VERSIONS = new Set(["19.39161.1", "19.39161.4", "19.39161.7", "20.3155.1"]);
+const AFFECTED = [/^19\.28495\.\d+$/, /^19\.39161\.[0-7]$/, /^19\.56994\.\d+$/, /^20\.3155\.[01]$/, /^20\.5529\.0$/];
+export const isAffected = (version) => AFFECTED.some((pattern) => pattern.test(version));

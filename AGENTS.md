@@ -13,7 +13,7 @@ Keep these apart:
 
 Don't overstate the results:
 - `NO TRACE` doesn't prove the hidden check never ran.
-- `TRACE FOUND` doesn't prove that data was sent.
+- `TRACE FOUND` and `LIKELY RAN` don't prove that data was sent.
 - Saved Sift requests are a minimum, because old ones get erased.
 - This tool can't see phones or Anthropic's servers.
 

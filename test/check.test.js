@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isAffected } from "../src/facts.js";
 import { render, results } from "../src/report.js";
 import { day, defaultPlaces, scan } from "../src/scan.js";
 
@@ -108,6 +109,75 @@ test("reports the hidden device check carefully", async () => {
   log();
   fs.writeFileSync(path.join(places.data[0], "umber-finch.json"), "{}");
   assert.equal(await check(), "TRACE FOUND");
+});
+
+test("recognizes a hidden check that likely ran", async () => {
+  const check = async () => status(await scan(places), "Hidden device check");
+  log({ extra: "2026-12-21 09:00:00 [info] [umber-finch] worker forked\n" });
+  assert.equal(await check(), "LIKELY RAN");
+  log();
+  fs.writeFileSync(path.join(places.data[0], "umber-finch-3.json"), "{}");
+  assert.equal(await check(), "LIKELY RAN");
+});
+
+test("knows which versions were affected", () => {
+  for (const v of ["19.28495.1", "19.39161.0", "19.39161.7", "19.56994.1", "20.3155.1", "20.5529.0"]) assert.ok(isAffected(v), v);
+  for (const v of ["19.9903.1", "19.39161.8", "20.3155.2", "20.9373.0", "20.10192.1"]) assert.ok(!isAffected(v), v);
+});
+
+test("doesn't mistake a downloaded update for the version in use", async () => {
+  log({ extra: "2026-12-21 09:00:00 [info] [updater] Staged WindowsApps\\Claude_20.3155.1.0_x64__pzs8sxrjxfjjc\n" });
+  assert.deepEqual(Object.keys((await scan(places)).logs.versions_started), ["19.39161.4"]);
+});
+
+test("an empty data folder isn't counted as checked", async () => {
+  fs.rmSync(path.join(places.data[0], "Cache"), { recursive: true });
+  log();
+  const found = await scan(places);
+  assert.equal(found.claude_found, false);
+  assert.equal(status(found, "Hidden device check"), "CANNOT TELL");
+});
+
+test("finds a Windows Store install and its moved data", async () => {
+  const local = path.join(root, "Local [x]");
+  const programs = path.join(root, "Program Files");
+  const profile = path.join(local, "Claude-Data", "claude_pzs8sxrjxfjjc");
+  const store = path.join(programs, "WindowsApps");
+  const resources = (v) => path.join(store, `Claude_${v}.0_x64__pzs8sxrjxfjjc`, "app", "resources");
+  const old = path.join(profile, "from-old-data-folder");
+  for (const dir of [path.join(profile, "Cache", "Cache_Data"), old, path.join(local, "Claude", "Logs"), resources("20.3155.1"), resources("20.10192.1")]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(profile, "Cache", "Cache_Data", "data_3"), `\0\0${CHAT}\0`);
+  fs.writeFileSync(path.join(old, "umber-finch.json"), "{}");
+  fs.writeFileSync(path.join(resources("20.3155.1"), "app.asar"), "umber-finch");
+  fs.writeFileSync(path.join(resources("20.10192.1"), "app.asar"), "siftCdnHost");
+  fs.writeFileSync(path.join(local, "Claude", "Logs", "main.log"),
+    "2026-12-14 09:00:00 [info] C:\\Program Files\\WindowsApps\\Claude_20.3155.1.0_x64__pzs8sxrjxfjjc\\app\r\n"
+    + "2026-12-30 09:00:00 [info] Starting app {\r\n  appVersion: '20.10192.1',\r\n");
+  if (process.platform !== "win32") fs.chmodSync(store, 0o311);
+  const found = await scan(defaultPlaces("win32", { LOCALAPPDATA: local, APPDATA: path.join(root, "Roaming"), ProgramFiles: programs, CLAUDE_CONFIG_DIR: root }, root))
+    .finally(() => fs.chmodSync(store, 0o755));
+  assert.equal(found.claude_found, true);
+  assert.equal(found.sift.requests, 1);
+  assert.deepEqual(found.umber_finch.marker_files, ["umber-finch.json"]);
+  assert.deepEqual(found.installed_app.contains, { sift: true, umber_finch: false, glistening_summit: false });
+  assert.equal(status(found, "Sift tracker"), "LIKELY ACTIVE");
+});
+
+test("checks only the newest version of a regular Windows install", () => {
+  for (const v of ["app-19.9903.1", "app-19.39161.4", "app-20.3155.2"]) fs.mkdirSync(path.join(root, "AnthropicClaude", v), { recursive: true });
+  const { app } = defaultPlaces("win32", { LOCALAPPDATA: root, APPDATA: root }, root);
+  assert.deepEqual(app, [path.join(root, "AnthropicClaude", "app-20.3155.2", "resources")]);
+});
+
+test("finds Claude's files on Linux", async () => {
+  const profile = path.join(root, ".config", "Claude");
+  fs.mkdirSync(path.join(profile, "Cache", "Cache_Data"), { recursive: true });
+  fs.mkdirSync(path.join(profile, "logs"));
+  fs.writeFileSync(path.join(profile, "Cache", "Cache_Data", "a_0"), simple(CHAT));
+  fs.writeFileSync(path.join(profile, "logs", "main.log"), "2026-12-20 09:00:00 [info] Starting app {\n  appVersion: '20.3155.1',\n");
+  const found = await scan({ ...defaultPlaces("linux", {}, root), app: [] });
+  assert.equal(found.sift.requests, 1);
+  assert.deepEqual(found.umber_finch.affected_versions_started, ["20.3155.1"]);
 });
 
 test("checks the code in the installed version", async () => {

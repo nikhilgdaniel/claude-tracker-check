@@ -36,6 +36,8 @@ function siftResult({ sift, installed_app: app }, today) {
 
 function umberResult({ umber_finch: umber }) {
   const used = umber.affected_versions_started.length ? "You used an affected version" : "No affected version seen in your logs";
+  if (umber.log_starts) return ["LIKELY RAN", `Your logs show it starting ${plural(umber.log_starts, "time")}`];
+  if (umber.marker_files.some((name) => name.startsWith("umber-finch-3"))) return ["LIKELY RAN", "Researchers say the file found means a report was accepted"];
   if (umber.marker_files.length || umber.log_mentions) return ["TRACE FOUND", "Your app may have asked to run it. This does not prove it ran"];
   if (umber.logs_cover_test) return ["NO TRACE", `${used}. Reassuring, not proof`];
   return ["CANNOT TELL", `Your logs don't cover the whole test. ${used}`];
@@ -60,7 +62,7 @@ export function results(scan, today = new Date()) {
   return out;
 }
 
-const COLORS = { "STILL ACTIVE": 31, "LIKELY ACTIVE": 31, "UPDATE NOW": 31, "TRACE FOUND": 31, "BUILT IN": 33, "FOUND BEFORE": 33, PRESENT: 33, "CANNOT TELL": 33, "NO TRACE": 32, REMOVED: 32, "NOT FOUND": 32 };
+const COLORS = { "STILL ACTIVE": 31, "LIKELY ACTIVE": 31, "UPDATE NOW": 31, "TRACE FOUND": 31, "LIKELY RAN": 31, "BUILT IN": 33, "FOUND BEFORE": 33, PRESENT: 33, "CANNOT TELL": 33, "NO TRACE": 32, REMOVED: 32, "NOT FOUND": 32 };
 
 export function render(scan, { version, details = false, showValues = false, color = false, today } = {}) {
   const paint = (text, code) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
@@ -107,10 +109,10 @@ export function render(scan, { version, details = false, showValues = false, col
       `  ${plural(code.unsent_events, "usage event")} that failed to send ${code.unsent_events === 1 ? "is" : "are"} saved here. Sent events are not kept.`);
     if (details || showValues) out.push(`  Items in them: ${code.item_names.join(", ")}`);
   }
-  if (details && (umber.marker_files.length || umber.affected_versions_started.length)) {
+  if (details && (umber.marker_files.length || umber.log_mentions || umber.affected_versions_started.length)) {
     out.push("", paint("HIDDEN DEVICE CHECK", 1),
       `  Marker files: ${umber.marker_files.join(", ") || "none"}`,
-      `  Log lines that mention it: ${umber.log_mentions}`,
+      `  Log lines that mention it: ${umber.log_mentions}, showing it start: ${umber.log_starts}`,
       `  Affected versions you used: ${umber.affected_versions_started.join(", ") || "none"}`);
   }
 

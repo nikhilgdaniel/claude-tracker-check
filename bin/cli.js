@@ -43,7 +43,7 @@ async function main() {
 
   const places = defaultPlaces();
   if (options["data-dir"]) places.data = [options["data-dir"]];
-  if (options["app-dir"]) places.app = [options["app-dir"]];
+  if (options["app-dir"]) Object.assign(places, { app: [options["app-dir"]], windowsApps: null });
   if (options["log-dir"]) places.logs = [options["log-dir"]];
   if (options["code-dir"]) places.telemetry = options["code-dir"];
 
